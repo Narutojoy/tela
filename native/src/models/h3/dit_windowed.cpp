@@ -536,7 +536,7 @@ WindowContext prepare_window_tables(Model& model, const Request& base, std::span
   std::erase_if(ctx.evals, [&](const EvalPoint& ev) { return ev.step >= ctx.steps; });
   ctx.eval_count = int(ctx.evals.size());
   for (const EvalPoint& ev : ctx.evals)
-    if (ev.step < seq_steps) ++ctx.seq_evals;
+    if (ev.step < ctx.seq_steps) ++ctx.seq_evals;
   const ContextWindow& w0 = windows[0];
   ctx.win_t = w0.video_len;
   ctx.win_audio_t = w0.audio_len;

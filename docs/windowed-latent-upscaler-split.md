@@ -32,4 +32,4 @@ Support H3 context-window rendering and latent-upscaler split mode (`:<S1>+<S2>`
 
 ## Status
 
-Sampler and compatibility-guard changes have been committed to the feature branch. They have not yet been compiled or run against an H3 model. This is an implementation candidate, not a verified fix.
+Sampler and compatibility-guard changes have been committed to the feature branch. GitHub Actions was enabled on the fork after the initial PR event; this documentation-only update is intended to retrigger PR checks. The changes have not yet been compiled or run against an H3 model. This is an implementation candidate, not a verified fix.

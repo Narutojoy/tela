@@ -327,7 +327,7 @@ bool run_latent_upscale_handoff(const model::Options& opts, model::Model& model,
                             !opts.dwd_adapter.empty());
   const std::size_t eff_budget = effective_budget_bytes(model, opts.device, opts.vram_budget_bytes);
   pack_request_from_encoded(opts, model, codecs, enc2, s.stage2_has_guide, s.stage2_is_pcrg,
-                            s.stage2_gazes ? &*s.stage2_gazes : nullptr, s.stage2_gaze_ms, eff_budget, stream, s, out);
+                            s.stage2_gazes ? &*s.stage2_gazes : nullptr, s.stage2_gaze_ms, eff_budget, 0, stream, s, out);
   if (!s.wplan.is_windowed()) {
     s.request.dwd_adapter = opts.dwd_adapter;
     s.request.stop_after_step = 0;

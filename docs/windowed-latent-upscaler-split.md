@@ -20,6 +20,7 @@ Support H3 context-window rendering and latent-upscaler split mode (`:<S1>+<S2>`
 3. If the boundary lands in the joint phase, the last normalized overlap-merged denoised prediction becomes the returned global latent, without applying the final host sampler update.
 4. Progress/evaluation counts and history-sampler compatibility are calculated against the active stage-1 step count.
 5. `pack.cpp` no longer rejects windowed early-stop requests; blended/history samplers remain restricted when the active portion would enter the joint phase.
+6. The window blend schedule is now resolved against the active stage step count. In split mode, `warmup` auto therefore computes its sequential prefix from S1, not from the full S1+S2 curve; explicit `warmup:N` remains clamped to the active S1 count. The same active-step count is used by the upfront multistep-sampler compatibility check.
 
 ## Important validation still required
 

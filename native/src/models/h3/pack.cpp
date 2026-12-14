@@ -1173,7 +1173,7 @@ void check_render_compat(const Geometry& g, const WindowPlan& wplan, const Rende
   if (model::history_count(c.sampler) > 0) {
     const int steps = std::max(1, c.steps);
     const int run_steps = c.stop_after_step > 0 ? std::min(c.stop_after_step, steps) : steps;
-    const WindowSchedule ws = resolve_window_schedule(c.window_blend, steps, g.has_any_vae_guide());
+    const WindowSchedule ws = resolve_window_schedule(c.window_blend, run_steps, g.has_any_vae_guide());
     if (ws.seq_steps < run_steps)
       fail("sampler: " + std::string(parse::name_of(model::sampler_names, c.sampler)) +
            " is not supported with blended windowing; use --window-blend pin or a 0-history sampler (lcm, euler, piflow, res_2s, euler_ancestral)");

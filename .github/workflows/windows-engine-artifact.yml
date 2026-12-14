@@ -1,0 +1,104 @@
+name: Windows Engine Artifact (CUDA 12.8)
+
+on:
+  push:
+    branches:
+      - feature/windowed-latent-2stage
+    paths:
+      - "native/**"
+      - "scripts/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/windows-engine-artifact.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Windows x86_64 · CUDA 12.8 · sm_86
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install CUDA 12.8 Toolkit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $installer = "$env:RUNNER_TEMP\cuda_cu128_windows_network.exe"
+          curl.exe -fsSL "https://developer.download.nvidia.com/compute/cuda/12.8.1/network_installers/cuda_12.8.1_windows_network.exe" -o $installer
+          $p = Start-Process -FilePath $installer -ArgumentList "-s nvcc_12.8 cudart_12.8 cublas_12.8 cublas_dev_12.8 nvml_dev_12.8" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "CUDA 12.8 installer failed with exit code $($p.ExitCode)" }
+          $cudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8"
+          foreach ($dll in @("$cudaPath\bin\cudart64_12.dll", "$cudaPath\bin\cublasLt64_12.dll")) {
+            if (-not (Test-Path $dll)) { throw "Expected CUDA runtime DLL not found: $dll" }
+          }
+          & "$cudaPath\bin\nvcc.exe" --version
+          "CUDA_PATH=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDA_PATH_V12_8=$cudaPath" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CUDACXX=$cudaPath\bin\nvcc.exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "$cudaPath\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Install ffmpeg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install ffmpeg --no-progress --yes
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg installation failed" }
+          $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+          $ffmpeg = (Get-Command ffmpeg -ErrorAction Stop).Source
+          (Split-Path -Parent $ffmpeg) | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & $ffmpeg -version
+
+      - name: Setup MSVC 2022 environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S native -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CUDA_ARCHITECTURES="86;89;120" \
+            -DTELA_TESTS=ON \
+            -DCMAKE_C_COMPILER=cl \
+            -DCMAKE_CXX_COMPILER=cl
+
+      - name: Build binaries and CPU tests
+        shell: bash
+        run: cmake --build build --parallel
+
+      - name: Run CPU tests
+        shell: bash
+        run: ctest --test-dir build --output-on-failure -L cpu
+
+      - name: Install and verify portable engine package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          cmake --install build --prefix stage
+          Copy-Item "$env:CUDA_PATH\bin\cudart64_12.dll" stage\bin\
+          Copy-Item "$env:CUDA_PATH\bin\cublasLt64_12.dll" stage\bin\
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.txt stage\
+          foreach ($f in @("stage\bin\tela.exe", "stage\bin\cudart64_12.dll", "stage\bin\cublasLt64_12.dll", "stage\lib", "stage\assets", "stage\presets", "stage\include", "stage\LICENSE", "stage\THIRD_PARTY_NOTICES.txt")) {
+            if (-not (Test-Path $f)) { throw "Missing required engine package item: $f" }
+          }
+          $helpOut = (& .\stage\bin\tela.exe --help 2>&1 | Out-String)
+          if ($helpOut -notmatch "usage:") { throw "tela.exe --help did not print usage" }
+          $doctorJson = (& .\stage\bin\tela.exe doctor --json 2>$null | Out-String)
+          $global:LASTEXITCODE = 0
+          Write-Host $doctorJson
+          if ($doctorJson -notmatch '"cuda_toolkit"\s*:\s*"12.8"') { throw "Expected CUDA 12.8 in tela doctor" }
+          if ($doctorJson -notmatch '"l2_hints"\s*:\s*false') { throw "Expected l2_hints=false in tela doctor" }
+          Compress-Archive -Path stage\bin, stage\lib, stage\assets, stage\presets, stage\include, stage\LICENSE, stage\THIRD_PARTY_NOTICES.txt -DestinationPath tela-windows-x86_64-cu128-engine.zip -Force
+
+      - name: Upload complete engine package
+        uses: actions/upload-artifact@v4
+        with:
+          name: tela-windows-x86_64-cu128-engine
+          path: tela-windows-x86_64-cu128-engine.zip
+          if-no-files-found: error
+          retention-days: 14

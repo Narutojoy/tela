@@ -356,7 +356,7 @@ void encode_control(const model::Options& opts, model::Model& model, engine::Cod
 void pack_request_from_encoded(const model::Options& opts, model::Model& model, engine::Codecs& codecs,
                                const engine::Encoded& encoded, bool has_guide, bool is_pcrg,
                                const engine::GazeSet* gazes, double gaze_ms, std::size_t eff_budget_bytes,
-                               cudaStream_t stream, RenderState& s, engine::RenderResult& out) {
+                               int stop_after_step, cudaStream_t stream, RenderState& s, engine::RenderResult& out) {
   const auto mark = Clock::now();
   std::optional<engine::Encoded> augmented;
   const engine::Encoded* src_encoded = &encoded;
@@ -390,8 +390,10 @@ void pack_request_from_encoded(const model::Options& opts, model::Model& model, 
 
   const std::vector<engine::Prompt> win_prompts = window_prompts(opts, model, codecs, s, stream, out);
   s.wpacked = engine::pack_windows(*src_encoded, s.eff, s.eff_pack, s.wplan, opts.is_window_rope_global, win_prompts);
+  s.wpacked.base_request.stop_after_step = stop_after_step;
   const int steps = std::max(1, int(s.wpacked.base_request.sigmas.size()) - 1);
-  s.window_schedule = engine::resolve_window_schedule(opts.window_blend, steps, has_guide);
+  const int active_steps = stop_after_step > 0 ? std::min(stop_after_step, steps) : steps;
+  s.window_schedule = engine::resolve_window_schedule(opts.window_blend, active_steps, has_guide);
   const std::string blend_label = format_window_blend(opts.window_blend);
   const int carry_tok = s.window_schedule.seq_steps <= 0
                             ? 0
@@ -402,7 +404,7 @@ void pack_request_from_encoded(const model::Options& opts, model::Model& model, 
                   s.wplan.auto_windowed ? "auto" : "explicit", s.geometry.video_t, s.geometry.frames,
                   s.wplan.window_t, engine::window_pixel_frames(s.wplan.window_t), s.wplan.stride_t, s.wplan.overlap_t,
                   s.wplan.windows.size(), opts.is_window_rope_global ? "global" : "local", blend_label,
-                  s.window_schedule.seq_steps, steps, carry_tok, carry_f));
+                  s.window_schedule.seq_steps, active_steps, carry_tok, carry_f));
   if (s.wplan.auto_windowed) {
     const double need_gb = double(s.wplan.est_single_pass_bytes) / double(std::size_t(1) << 30);
     const double bud_gb = double(eff_budget_bytes) / double(std::size_t(1) << 30);
@@ -437,10 +439,10 @@ namespace {
 void pack_request(const model::Options& opts, model::Model& model, engine::Codecs& codecs,
                   const ConditioningResult& cond, std::size_t eff_budget_bytes, cudaStream_t stream, RenderState& s,
                   engine::RenderResult& out) {
-  pack_request_from_encoded(opts, model, codecs, cond.source(), cond.has_guide, cond.is_pcrg,
-                            cond.gazes ? &*cond.gazes : nullptr, cond.gaze_ms, eff_budget_bytes, stream, s, out);
   const bool stage1_two = s.two_stage.active;
   const int stop_step = stage1_two ? s.two_stage.stage1_stop_after_step : opts.stop_after_step;
+  pack_request_from_encoded(opts, model, codecs, cond.source(), cond.has_guide, cond.is_pcrg,
+                            cond.gazes ? &*cond.gazes : nullptr, cond.gaze_ms, eff_budget_bytes, stop_step, stream, s, out);
   if (!s.wplan.is_windowed()) {
     s.request.dwd_adapter = stage1_two ? std::filesystem::path{} : opts.dwd_adapter;
     s.request.stop_after_step = stop_step;
